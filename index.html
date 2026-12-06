@@ -72,10 +72,26 @@
         </div>
       </div>
 
+      <!-- Version Switcher Bar -->
+      <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold text-white">📌 選擇檢視版本（分版本切換檢視）</h2>
+          <p class="text-xs text-slate-400">可點選單一版本檢視該版本專屬 KPI 與資產曲線，或檢視 5年 A/B/C/D 全消融對比 / 10年完整驗證</p>
+        </div>
+        <div class="flex flex-wrap gap-2" id="v1-ver-btns">
+          <button onclick="setV1Version('ALL', this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white">全部消融對比 (5年)</button>
+          <button onclick="setV1Version('A', this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white">A: 原始基準</button>
+          <button onclick="setV1Version('B', this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white">B: 風險部位</button>
+          <button onclick="setV1Version('C', this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white">C: 加碼停利</button>
+          <button onclick="setV1Version('D', this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white">D: 完整V1.0 (5年)</button>
+          <button onclick="setV1Version('D10', this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white">D: 完整V1.0 (10年)</button>
+        </div>
+      </div>
+
       <!-- Equity Curve -->
       <div class="card p-4">
-        <h2 class="text-sm font-bold text-white mb-2">📈 五年資產曲線：A / B / C / D 消融對照 vs 0050含息 & ^TWII</h2>
-        <div id="chart-ablation" style="height: 360px;"></div>
+        <h2 id="chart-title" class="text-sm font-bold text-white mb-2">📈 五年資產曲線：A / B / C / D 消融對照 vs 0050含息 & ^TWII</h2>
+        <div id="chart-ablation" style="height: 370px;"></div>
       </div>
     </section>
 
@@ -204,6 +220,54 @@
       }
     }
 
+    let V1_VER = "ALL";
+    function setV1Version(ver, btn) {
+      V1_VER = ver;
+      document.querySelectorAll("#v1-ver-btns button").forEach(b => {
+        b.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white";
+      });
+      btn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white";
+      renderAblationChart();
+    }
+
+    function renderAblationChart() {
+      if (!DATA) return;
+      if (!chartAbl) chartAbl = echarts.init(document.getElementById("chart-ablation"));
+      const is10y = V1_VER === "D10";
+      const dates = is10y ? DATA.d_10y.equity_curve.map(x => x.date) : DATA.ablation_5y.D.equity_curve.map(x => x.date);
+      const allSeries = [
+        { key: "D", name: "D: V1.0完整系統", type: "line", showSymbol: false, lineStyle: { width: 2.8, color: "#34d399" }, data: DATA.ablation_5y.D.equity_curve.map(x => x.equity) },
+        { key: "C", name: "C: 加碼+移動停利", type: "line", showSymbol: false, lineStyle: { width: 2.2, color: "#38bdf8" }, data: DATA.ablation_5y.C.equity_curve.map(x => x.equity) },
+        { key: "B", name: "B: 風險部位計算", type: "line", showSymbol: false, lineStyle: { width: 2.0, color: "#fbbf24" }, data: DATA.ablation_5y.B.equity_curve.map(x => x.equity) },
+        { key: "A", name: "A: 原始講義基準", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#f87171" }, data: DATA.ablation_5y.A.equity_curve.map(x => x.equity) },
+      ];
+      const benchSeries = is10y ? [] : [
+        { name: "0050含息", type: "line", showSymbol: false, lineStyle: { width: 1.8, type: "dashed", color: "#a78bfa" }, data: DATA.benchmark_0050_5y.equity_curve.map(x => x.equity) },
+        { name: "^TWII", type: "line", showSymbol: false, lineStyle: { width: 1.4, type: "dotted", color: "#94a3b8" }, data: DATA.benchmark_twii_5y.equity_curve.map(x => x.equity) }
+      ];
+      let activeSeries;
+      if (is10y) {
+        document.getElementById("chart-title").textContent = "📈 十年資產曲線：D 策略完整 V1.0 (2016-11-30 ~ 2026-11-27)";
+        activeSeries = [{ name: "D: V1.0完整系統 (10年)", type: "line", showSymbol: false, lineStyle: { width: 2.8, color: "#34d399" }, data: DATA.d_10y.equity_curve.map(x => x.equity) }];
+      } else if (V1_VER === "ALL") {
+        document.getElementById("chart-title").textContent = "📈 五年資產曲線：A / B / C / D 消融對照 vs 0050含息 & ^TWII";
+        activeSeries = [...allSeries, ...benchSeries];
+      } else {
+        const picked = allSeries.find(s => s.key === V1_VER);
+        document.getElementById("chart-title").textContent = `📈 五年資產曲線：${picked.name} vs 0050含息 & ^TWII`;
+        activeSeries = [picked, ...benchSeries];
+      }
+      chartAbl.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis" },
+        legend: { textStyle: { color: "#cbd5e1" }, top: 0 },
+        grid: { left: 68, right: 20, top: 52, bottom: 28 },
+        xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8" } },
+        yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: v => (v / 10000).toFixed(0) + "萬" }, splitLine: { lineStyle: { color: "#1e293b" } } },
+        series: activeSeries
+      }, true);
+    }
+
     function render() {
       if (!DATA) return;
       const reg = DATA.range_5y.regime_today;
@@ -223,8 +287,9 @@
 
       const rows = [
         ...["A", "B", "C", "D"].map(k => ({ label: DATA.ablation_5y[k].label, m: DATA.ablation_5y[k].metrics, hi: k === "D" })),
-        { label: "基準：0050 含息買進持有", m: DATA.benchmark_0050_5y.metrics, hi: false },
-        { label: "基準：^TWII 加權指數", m: DATA.benchmark_twii_5y.metrics, hi: false }
+        { label: "D: V1.0完整系統 (10年延伸)", m: DATA.d_10y.metrics, hi: false },
+        { label: "基準：0050 含息買進持有 (5年)", m: DATA.benchmark_0050_5y.metrics, hi: false },
+        { label: "基準：^TWII 加權指數 (5年)", m: DATA.benchmark_twii_5y.metrics, hi: false }
       ];
       document.getElementById("ablation-table").innerHTML = rows.map(r => `
         <tr class="${r.hi ? 'bg-sky-950/40 font-semibold' : ''}">
@@ -242,24 +307,7 @@
         </tr>
       `).join("");
 
-      if (!chartAbl) chartAbl = echarts.init(document.getElementById("chart-ablation"));
-      const dates = DATA.ablation_5y.D.equity_curve.map(x => x.date);
-      chartAbl.setOption({
-        backgroundColor: "transparent",
-        tooltip: { trigger: "axis" },
-        legend: { textStyle: { color: "#cbd5e1" }, top: 0 },
-        grid: { left: 65, right: 20, top: 40, bottom: 28 },
-        xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8" } },
-        yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: v => (v / 10000).toFixed(0) + "萬" }, splitLine: { lineStyle: { color: "#1e293b" } } },
-        series: [
-          { name: "D: V1.0完整系統", type: "line", showSymbol: false, lineStyle: { width: 2.8, color: "#34d399" }, data: DATA.ablation_5y.D.equity_curve.map(x => x.equity) },
-          { name: "C: 加碼+移動停利", type: "line", showSymbol: false, lineStyle: { width: 2, color: "#38bdf8" }, data: DATA.ablation_5y.C.equity_curve.map(x => x.equity) },
-          { name: "B: 風險部位計算", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#fbbf24" }, data: DATA.ablation_5y.B.equity_curve.map(x => x.equity) },
-          { name: "A: 原始講義基準", type: "line", showSymbol: false, lineStyle: { width: 1.5, color: "#f87171" }, data: DATA.ablation_5y.A.equity_curve.map(x => x.equity) },
-          { name: "0050含息", type: "line", showSymbol: false, lineStyle: { width: 1.8, type: "dashed", color: "#a78bfa" }, data: DATA.benchmark_0050_5y.equity_curve.map(x => x.equity) },
-          { name: "^TWII", type: "line", showSymbol: false, lineStyle: { width: 1.4, type: "dotted", color: "#94a3b8" }, data: DATA.benchmark_twii_5y.equity_curve.map(x => x.equity) }
-        ]
-      });
+      renderAblationChart();
 
       const wf = DATA.ablation_5y.D.walk_forward;
       document.getElementById("wf-table").innerHTML = [
