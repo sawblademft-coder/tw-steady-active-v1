@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台股穩健積極型資金操作系統 V1.0｜五層架構與消融回測平台</title>
+  <script src="/static/vendor/tailwindcss.js"></script>
+  <script src="/static/vendor/echarts.min.js"></script>
+  <style>
+    body { background: #090f1d; color: #e2e8f0; font-family: "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
+    .card { background: #111a2e; border: 1px solid #1e2d4d; border-radius: 14px; }
+    .tab-btn { padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 14px; transition: all .15s; cursor: pointer; }
+    .tab-btn.active { background: linear-gradient(135deg, #059669, #0284c7); color: #fff; box-shadow: 0 4px 14px rgba(5,150,105,.35); }
+    .tab-btn:not(.active) { background: #16223b; color: #94a3b8; }
+    .tab-btn:not(.active):hover { color: #fff; background: #1e2f52; }
+    table th { color: #94a3b8; font-weight: 600; font-size: 12px; }
+    table td, table th { padding: 10px 12px; border-bottom: 1px solid #1e2d4d; white-space: nowrap; }
+    .num { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <header class="border-b border-slate-800 bg-slate-950/85 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <img src="/static/logo.png" alt="Logo" class="w-10 h-10 rounded-xl object-contain bg-slate-900 p-1 border border-slate-700" />
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg md:text-xl font-bold text-white">台股穩健積極型資金操作系統 V1.0</h1>
+            <span id="version-badge" class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">v1.0-STEADY-ACTIVE</span>
+          </div>
+          <p class="text-xs text-slate-400">100萬初始・上市櫃排除ETF・0.6%單筆風險反推・50/25/25分批加碼・1R/2R/3R移動停利・每週強弱輪動</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="regime-badge" class="text-xs px-3 py-1.5 rounded-lg font-semibold bg-slate-800 text-slate-300">大盤狀態載入中...</span>
+        <button onclick="rerun()" id="rerun-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">重新執行 V1.0 回測</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+    <div class="flex flex-wrap gap-2">
+      <button class="tab-btn active" onclick="switchTab('overview', this)">1. 系統總覽 & A/B/C/D 消融對比</button>
+      <button class="tab-btn" onclick="switchTab('validation', this)">2. 樣本外、滑價壓力 & 參數敏感度</button>
+      <button class="tab-btn" onclick="switchTab('sop_plan', this)">3. 每日實戰 SOP 計畫表 & 交易明細</button>
+      <button class="tab-btn" onclick="switchTab('specs', this)">4. V1.0 八層系統規格書</button>
+    </div>
+
+    <!-- TAB 1 -->
+    <section id="tab-overview" class="space-y-5">
+      <!-- Acceptance Scorecard -->
+      <div class="card p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-emerald-300">🎯 V1.0 策略驗收計分卡（五年正式回測：2021-11-30 ～ 2026-11-27）</h2>
+          <span id="d-10y-pill" class="text-xs px-2.5 py-1 rounded bg-sky-500/20 text-sky-300">10年參考載入中...</span>
+        </div>
+        <div id="scorecard-grid" class="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs"></div>
+      </div>
+
+      <!-- Ablation A/B/C/D Table -->
+      <div class="card p-4">
+        <h2 class="text-sm font-bold text-white mb-2">🔬 五年四策略消融實驗（驗證「資金管理 / 加碼停利 / 輪動風控」各自貢獻）</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead>
+              <tr>
+                <th>策略版本</th><th>期末淨值</th><th>總報酬率</th><th>年化 CAGR</th><th>最大回撤 MDD</th><th>Calmar</th><th>Sharpe</th><th>Profit Factor</th><th>勝率</th><th>年交易次數</th><th>平均持股率</th>
+              </tr>
+            </thead>
+            <tbody id="ablation-table"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Equity Curve -->
+      <div class="card p-4">
+        <h2 class="text-sm font-bold text-white mb-2">📈 五年資產曲線：A / B / C / D 消融對照 vs 0050含息 & ^TWII</h2>
+        <div id="chart-ablation" style="height: 360px;"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2 -->
+    <section id="tab-validation" class="hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="card p-4">
+          <h3 class="text-sm font-bold text-white mb-2">🧪 五年樣本外驗證 (3年開發 / 第4年驗證 / 第5年盲測)</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+              <thead><tr><th>階段</th><th>交易日數</th><th>區間報酬率</th><th>年化報酬率</th></tr></thead>
+              <tbody id="wf-table"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card p-4">
+          <h3 class="text-sm font-bold text-white mb-2">⚡ 滑價壓力測試 (單邊 0.05% / 0.10% / 0.20%)</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+              <thead><tr><th>單邊滑價</th><th>5年總報酬</th><th>年化 CAGR</th><th>最大回撤 MDD</th><th>Calmar</th><th>Profit Factor</th></tr></thead>
+              <tbody id="stress-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-4">
+        <h3 class="text-sm font-bold text-white mb-2">🎛️ 參數敏感度測試（確認非過度擬合：微調均線、風險預算、持股上限）</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead><tr><th>測試組合</th><th>5年總報酬</th><th>年化 CAGR</th><th>最大回撤 MDD</th><th>Calmar</th><th>Profit Factor</th></tr></thead>
+            <tbody id="sens-table"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3 -->
+    <section id="tab-sop_plan" class="hidden space-y-5">
+      <div class="card p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-white">📋 今日收盤後產出：明日交易計畫表（Top 15 候選・限 S/A 級 ≥ 75 分）</h2>
+            <p class="text-xs text-slate-400">次日開盤若跳空超過訊號收盤價 +3% 則不追價；初始建倉為計算總部位的 50%</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead><tr><th>代號</th><th>名稱</th><th>等級</th><th>評分</th><th>買點型態</th><th>收盤價</th><th>ATR技術停損</th><th>建議首倉股數(50%)</th><th>預計首倉金額</th></tr></thead>
+            <tbody id="plan-table"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card p-4">
+        <h2 class="text-sm font-bold text-white mb-2">📜 D 策略（完整 V1.0）近 120 筆歷史交易明細</h2>
+        <div class="overflow-x-auto max-h-96 overflow-y-auto">
+          <table class="w-full text-xs text-left">
+            <thead><tr><th>代號</th><th>進場日</th><th>成本</th><th>出場日</th><th>出場價</th><th>股數</th><th>持有天數</th><th>報酬率</th><th>買點型態</th><th>出場原因</th></tr></thead>
+            <tbody id="trades-table"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4 -->
+    <section id="tab-specs" class="hidden space-y-4">
+      <div class="card p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs leading-relaxed text-slate-300">
+        <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+          <h3 class="font-bold text-emerald-300 text-sm">第一層：Market_Regime 四種市場狀態</h3>
+          <p>• <b>強勢多頭 (90%)</b>：指數 &gt; 20MA &amp; 60MA，兩線上揚</p>
+          <p>• <b>一般多頭 (70%)</b>：指數 &gt; 60MA，20MA 走平或上揚</p>
+          <p>• <b>盤整震盪 (40%)</b>：20MA 反覆交叉，60MA 走平</p>
+          <p>• <b>空頭市場 (20%)</b>：指數 &lt; 60MA 且 60MA 下彎</p>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+          <h3 class="font-bold text-sky-300 text-sm">第二層：Stock_Ranking 100分評分與淘汰</h3>
+          <p>• <b>淘汰</b>：股價 &lt; 10 元、20日均成交金額 &lt; 3,000 萬、無量、跌破下彎 60MA</p>
+          <p>• <b>評分</b>：趨勢(20)＋均線(15)＋相對強度(20)＋量能(15)＋K線(15)＋動能(10)＋風險報酬比(5)</p>
+          <p>• <b>分級</b>：85+ S級優先、75~84 A級正常、65~74 B級觀察、&lt;65 淘汰</p>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+          <h3 class="font-bold text-amber-300 text-sm">第三、四層：三種買點與 0.6% 風險分批建倉</h3>
+          <p>• <b>三種買點</b>：A型(多頭回檔20MA)、B型(整理區放量1.3倍突破20日高)、C型(強勢二次發動)</p>
+          <p>• <b>部位反推</b>：單筆風險 0.6%（上限 8,000 元）、總持倉風險上限 3%、單股上限 25%</p>
+          <p>• <b>分批加碼</b>：初始 50% → 突破短高 25% → 延續波段 25%（每次重算總風險）</p>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+          <h3 class="font-bold text-rose-300 text-sm">第五～七層：ATR停損、1R/2R/3R停利與輪動</h3>
+          <p>• <b>技術停損</b>：支撐低點 - 0.3×ATR(14)，跳空跌破按 T+1 實際可成交開盤價退出</p>
+          <p>• <b>分批移動停利</b>：1R 保本 → 2R 賣 1/3 → 3R 再賣 1/3 → 剩餘守 max(20MA, 10日低-0.5ATR)</p>
+          <p>• <b>風控機制</b>：回撤 5%/8%/10% 與連虧 2/3/5 筆自動降風險／停單＋每週強弱輪動</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let DATA = null;
+    let chartAbl = null;
+    const fmt = n => "NT$ " + Math.round(n).toLocaleString("zh-TW");
+
+    function switchTab(id, btn) {
+      document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
+      document.getElementById("tab-" + id).classList.remove("hidden");
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      if (id === "overview") setTimeout(() => chartAbl && chartAbl.resize(), 80);
+    }
+
+    async function load() {
+      const r = await fetch("/api/results");
+      if (!r.ok) return;
+      DATA = await r.json();
+      render();
+    }
+
+    async function rerun() {
+      const b = document.getElementById("rerun-btn");
+      b.disabled = true; b.textContent = "運算中...";
+      try {
+        const r = await fetch("/api/run", { method: "POST" });
+        if (r.ok) { DATA = await r.json(); render(); }
+      } finally {
+        b.disabled = false; b.textContent = "重新執行 V1.0 回測";
+      }
+    }
+
+    function render() {
+      if (!DATA) return;
+      const reg = DATA.range_5y.regime_today;
+      const rb = document.getElementById("regime-badge");
+      rb.textContent = `今日大盤：${reg.state} (資金上限 ${Math.round(reg.cap * 100)}%)`;
+      rb.className = "text-xs px-3 py-1.5 rounded-lg font-semibold " + (reg.is_bear ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30");
+
+      const d10 = DATA.d_10y.metrics;
+      document.getElementById("d-10y-pill").textContent = `10年 D策略參考：總報酬 ${d10.total_return_pct}%｜CAGR ${d10.cagr_pct}%｜MDD ${d10.mdd_pct}%`;
+
+      document.getElementById("scorecard-grid").innerHTML = DATA.scorecard.map(s => `
+        <div class="p-3 rounded-xl border ${s.passed ? 'bg-emerald-950/30 border-emerald-500/40' : 'bg-rose-950/30 border-rose-500/40'}">
+          <div class="text-slate-400 mb-1">${s.name}</div>
+          <div class="text-base font-bold num ${s.passed ? 'text-emerald-300' : 'text-rose-300'}">${s.actual} ${s.passed ? '✅' : '❌'}</div>
+        </div>
+      `).join("");
+
+      const rows = [
+        ...["A", "B", "C", "D"].map(k => ({ label: DATA.ablation_5y[k].label, m: DATA.ablation_5y[k].metrics, hi: k === "D" })),
+        { label: "基準：0050 含息買進持有", m: DATA.benchmark_0050_5y.metrics, hi: false },
+        { label: "基準：^TWII 加權指數", m: DATA.benchmark_twii_5y.metrics, hi: false }
+      ];
+      document.getElementById("ablation-table").innerHTML = rows.map(r => `
+        <tr class="${r.hi ? 'bg-sky-950/40 font-semibold' : ''}">
+          <td class="text-white">${r.label}</td>
+          <td class="num">${fmt(r.m.final_equity)}</td>
+          <td class="num font-bold ${r.m.total_return_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${r.m.total_return_pct}%</td>
+          <td class="num text-sky-300">${r.m.cagr_pct}%</td>
+          <td class="num text-rose-400">${r.m.mdd_pct}%</td>
+          <td class="num">${r.m.calmar}</td>
+          <td class="num">${r.m.sharpe}</td>
+          <td class="num">${r.m.profit_factor}</td>
+          <td class="num">${r.m.win_rate_pct}%</td>
+          <td class="num">${r.m.trades_per_year}</td>
+          <td class="num">${r.m.capital_util_pct}%</td>
+        </tr>
+      `).join("");
+
+      if (!chartAbl) chartAbl = echarts.init(document.getElementById("chart-ablation"));
+      const dates = DATA.ablation_5y.D.equity_curve.map(x => x.date);
+      chartAbl.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis" },
+        legend: { textStyle: { color: "#cbd5e1" }, top: 0 },
+        grid: { left: 65, right: 20, top: 40, bottom: 28 },
+        xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8" } },
+        yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: v => (v / 10000).toFixed(0) + "萬" }, splitLine: { lineStyle: { color: "#1e293b" } } },
+        series: [
+          { name: "D: V1.0完整系統", type: "line", showSymbol: false, lineStyle: { width: 2.8, color: "#34d399" }, data: DATA.ablation_5y.D.equity_curve.map(x => x.equity) },
+          { name: "C: 加碼+移動停利", type: "line", showSymbol: false, lineStyle: { width: 2, color: "#38bdf8" }, data: DATA.ablation_5y.C.equity_curve.map(x => x.equity) },
+          { name: "B: 風險部位計算", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#fbbf24" }, data: DATA.ablation_5y.B.equity_curve.map(x => x.equity) },
+          { name: "A: 原始講義基準", type: "line", showSymbol: false, lineStyle: { width: 1.5, color: "#f87171" }, data: DATA.ablation_5y.A.equity_curve.map(x => x.equity) },
+          { name: "0050含息", type: "line", showSymbol: false, lineStyle: { width: 1.8, type: "dashed", color: "#a78bfa" }, data: DATA.benchmark_0050_5y.equity_curve.map(x => x.equity) },
+          { name: "^TWII", type: "line", showSymbol: false, lineStyle: { width: 1.4, type: "dotted", color: "#94a3b8" }, data: DATA.benchmark_twii_5y.equity_curve.map(x => x.equity) }
+        ]
+      });
+
+      const wf = DATA.ablation_5y.D.walk_forward;
+      document.getElementById("wf-table").innerHTML = [
+        ["前3年 (參數開發 IS)", wf.in_sample],
+        ["第4年 (參數驗證 Val)", wf.validation],
+        ["第5年 (完全樣本外 OOS)", wf.out_of_sample]
+      ].map(([l, w]) => `
+        <tr><td class="text-white font-semibold">${l}</td><td class="num">${w.days} 日</td>
+        <td class="num font-bold ${w.return_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${w.return_pct}%</td>
+        <td class="num text-sky-300">${w.ann_return_pct}%</td></tr>
+      `).join("");
+
+      document.getElementById("stress-table").innerHTML = DATA.stress_tests.map(s => `
+        <tr><td class="text-white font-semibold">${s.slippage_pct}%</td><td class="num text-emerald-400 font-bold">${s.total_return_pct}%</td>
+        <td class="num text-sky-300">${s.cagr_pct}%</td><td class="num text-rose-400">${s.mdd_pct}%</td><td class="num">${s.calmar}</td><td class="num">${s.profit_factor}</td></tr>
+      `).join("");
+
+      document.getElementById("sens-table").innerHTML = DATA.sensitivity.map(s => `
+        <tr><td class="text-white">${s.case}</td><td class="num font-bold ${s.total_return_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${s.total_return_pct}%</td>
+        <td class="num text-sky-300">${s.cagr_pct}%</td><td class="num text-rose-400">${s.mdd_pct}%</td><td class="num">${s.calmar}</td><td class="num">${s.profit_factor}</td></tr>
+      `).join("");
+
+      document.getElementById("plan-table").innerHTML = DATA.today_plan.length ? DATA.today_plan.map(p => `
+        <tr><td class="font-bold text-sky-300">${p.symbol}</td><td class="text-white">${p.name}</td>
+        <td><span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">${p.grade}</span></td>
+        <td class="num font-bold">${p.score}</td><td>${p.entry_type}</td><td class="num">${p.close}</td>
+        <td class="num text-rose-400 font-semibold">${p.stop_price}</td><td class="num">${p.init_shares} 股</td><td class="num">${fmt(p.init_amount)}</td></tr>
+      `).join("") : `<tr><td colspan="9" class="text-center text-slate-400 py-5">今日無符合 >=75 分且觸發 A/B/C 買點之標的</td></tr>`;
+
+      const trs = [...DATA.ablation_5y.D.trades].reverse().slice(0, 120);
+      document.getElementById("trades-table").innerHTML = trs.map(t => `
+        <tr><td class="font-bold text-sky-300">${t.symbol} ${t.name}</td><td>${t.entry_date}</td><td class="num">${t.entry_price}</td>
+        <td>${t.exit_date}</td><td class="num">${t.exit_price}</td><td class="num">${t.shares}</td><td class="num">${t.hold_days}天</td>
+        <td class="num font-bold ${t.ret_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${t.ret_pct >= 0 ? '+' : ''}${t.ret_pct}%</td>
+        <td class="text-slate-300">${t.entry_type}</td><td class="text-slate-300">${t.reason}</td></tr>
+      `).join("");
+    }
+
+    load();
+  </script>
+</body>
+</html>
